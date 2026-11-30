@@ -112,10 +112,12 @@ public class QuantBacktestService {
         List<QuantBacktestSample> samples = new ArrayList<>();
         Map<String, Opportunity> outcomes = new LinkedHashMap<>();
         for (DiscoveryDiagnostic d : discoveryDiagnostics) {
-            if (d.status() != OpportunityStatus.SCORE_AVAILABLE) {
-                outcomes.put(d.symbol(), new Opportunity(observationDate, d.stockId(), d.symbol(),
-                        d.exchange(), false, null, null, d.status(), List.of()));
-            }
+            boolean scoreAvailable = d.status() == OpportunityStatus.SCORE_AVAILABLE;
+            // Preserve success under the original target symbol even if legacy routing skips
+            // the normalized candidate. A real sample evaluation below replaces this outcome.
+            outcomes.put(d.symbol(), new Opportunity(observationDate, d.stockId(), d.symbol(),
+                    d.exchange(), scoreAvailable, null, null,
+                    scoreAvailable ? OpportunityStatus.ROUTING_EXCLUDED : d.status(), List.of()));
         }
         for (QuantDiscoveryCandidate candidate : candidates) {
             UniverseTarget target = targetBySymbol.get(candidate.symbol());

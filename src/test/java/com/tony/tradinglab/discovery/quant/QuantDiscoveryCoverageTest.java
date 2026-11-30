@@ -7,6 +7,8 @@ import com.tony.tradinglab.price.domain.StockPrice;
 import com.tony.tradinglab.price.service.MarketPriceProvider;
 import com.tony.tradinglab.universe.UniverseTarget;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
@@ -17,6 +19,54 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class QuantDiscoveryCoverageTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", " abc ", " ABC "})
+    void routingExclusionPreservesSuccessfulDiscoveryIdentityAndScore(String universeSymbol) {
+        LocalDate date = LocalDate.of(2021, 3, 31);
+        var universe = mock(QuantUniverseProvider.class);
+        when(universe.getUniverse(date)).thenReturn(List.of(target(universeSymbol)));
+        var snapshots = mock(PointInTimeValuationSnapshotService.class);
+        var comparison = mock(PointInTimeValuationComparisonService.class);
+        var scorer = mock(QuantScorer.class);
+        var snapshot = snapshot(1L, "ABC", date);
+        when(snapshots.analyze(universeSymbol, "NASDAQ", date, READ_ONLY))
+                .thenReturn(Optional.of(snapshot));
+        var score = new QuantScoreBreakdown(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN,
+                true, BigDecimal.TEN);
+        when(scorer.score(snapshot, null)).thenReturn(score);
+        var engine = new DefaultQuantDiscoveryEngine(universe, snapshots, comparison, scorer);
+        var prices = mock(MarketPriceProvider.class);
+        var service = new QuantBacktestService(engine, universe, new QuantBacktestSampleFactory(prices));
+
+        var report = service.runWithCoverage(date, null);
+
+        assertThat(report.universeCandidateCount()).isEqualTo(1);
+        assertThat(report.scoreSuccessCount()).isEqualTo(1);
+        assertThat(report.scoreUnavailableCount()).isZero();
+        assertThat(report.generatedSampleCount()).isZero();
+        assertThat(report.excludedCount()).isEqualTo(1);
+        assertThat(report.entryNotAssessedCount()).isEqualTo(1);
+        assertThat(report.entryPriceAvailableCount()).isZero();
+        assertThat(report.entryPriceMissingCount()).isZero();
+        assertThat(report.opportunities()).singleElement().satisfies(opportunity -> {
+            assertThat(opportunity.stockId()).isEqualTo(1L);
+            assertThat(opportunity.symbol()).isEqualTo(universeSymbol);
+            assertThat(opportunity.exchange()).isEqualTo("NASDAQ");
+            assertThat(opportunity.observationDate()).isEqualTo(date);
+            assertThat(opportunity.scoreAvailable()).isTrue();
+            assertThat(opportunity.entryPriceAvailable()).isNull();
+            assertThat(opportunity.entryPriceDate()).isNull();
+            assertThat(opportunity.status()).isEqualTo(OpportunityStatus.ROUTING_EXCLUDED);
+            assertThat(opportunity.horizons()).isEmpty();
+        });
+        assertThat(report.horizon(3).coverage()).isEqualTo(HorizonCoverage.of(0, 0));
+        assertThat(report.samples()).isEmpty();
+        assertThat(service.run(date)).isEmpty();
+        verifyNoInteractions(prices);
+        verify(snapshots, times(2)).analyze(universeSymbol, "NASDAQ", date, READ_ONLY);
+        verify(scorer, times(2)).score(snapshot, null);
+    }
+
     @Test
     void reportsDiscoveryFailuresWithoutInventingStockIdsOrFinancialCauses() {
         LocalDate date = LocalDate.of(2021, 3, 31);

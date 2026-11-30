@@ -51,7 +51,9 @@ public record QuantBacktestReport(LocalDate priceRangeEnd, List<QuantBacktestSam
     public enum OpportunityStatus {
         SCORE_AVAILABLE, SNAPSHOT_UNAVAILABLE, SNAPSHOT_FAILED, SCORING_FAILED,
         SCORE_NOT_RETURNED_UNKNOWN, INVALID_CANDIDATE,
-        ENTRY_PRICE_MISSING, ENTRY_CLOSE_INVALID, SAMPLE_CREATED
+        ENTRY_PRICE_MISSING, ENTRY_CLOSE_INVALID, SAMPLE_CREATED,
+        /** Discovery succeeded, but existing symbol routing did not evaluate a sample. */
+        ROUTING_EXCLUDED
     }
     public enum HorizonStatus { AVAILABLE, FUTURE_PRICE_MISSING_UNKNOWN, INVALID_CLOSE, IMMATURE }
 
