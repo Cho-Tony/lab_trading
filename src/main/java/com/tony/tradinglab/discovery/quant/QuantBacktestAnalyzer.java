@@ -17,6 +17,17 @@ public class QuantBacktestAnalyzer {
     public List<BucketStats> analyzeByTotalScore(
             List<QuantBacktestSample> samples
     ) {
+        return analyze(samples, covered -> { });
+    }
+
+    public List<CoveredBucketStats> analyzeWithCoverage(List<QuantBacktestSample> samples) {
+        List<CoveredBucketStats> reports = new ArrayList<>();
+        analyze(samples, reports::add);
+        return List.copyOf(reports);
+    }
+
+    private List<BucketStats> analyze(List<QuantBacktestSample> samples,
+                                     java.util.function.Consumer<CoveredBucketStats> coverage) {
 
         if (samples == null
                 || samples.isEmpty()) {
@@ -160,6 +171,10 @@ public class QuantBacktestAnalyzer {
                             )
                     )
             );
+            coverage.accept(new CoveredBucketStats(results.get(results.size() - 1),
+                    HorizonCoverage.of(bucketSamples.size(), threeMonthReturns.size()),
+                    HorizonCoverage.of(bucketSamples.size(), sixMonthReturns.size()),
+                    HorizonCoverage.of(bucketSamples.size(), twelveMonthReturns.size())));
         }
 
 
@@ -299,6 +314,9 @@ public class QuantBacktestAnalyzer {
         TWELVE_MONTH
     }
 
+
+    public record CoveredBucketStats(BucketStats statistics, HorizonCoverage threeMonth,
+                                     HorizonCoverage sixMonth, HorizonCoverage twelveMonth) { }
 
     public record BucketStats(
 

@@ -15,6 +15,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Objects;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import static com.tony.tradinglab.discovery.quant.QuantBacktestReport.OpportunityStatus.*;
 
 @Slf4j
 @Service
@@ -38,6 +42,13 @@ public class DefaultQuantDiscoveryEngine
             LocalDate observationDate,
             FundamentalDataCollectionPolicy collectionPolicy
     ) {
+        return discoverWithDiagnostics(observationDate, collectionPolicy, diagnostic -> { });
+    }
+
+    @Override
+    public List<QuantDiscoveryCandidate> discoverWithDiagnostics(
+            LocalDate observationDate, FundamentalDataCollectionPolicy collectionPolicy,
+            Consumer<QuantBacktestReport.DiscoveryDiagnostic> diagnostics) {
         Objects.requireNonNull(collectionPolicy, "collectionPolicy is required");
 
         if (observationDate == null) {
@@ -67,6 +78,7 @@ public class DefaultQuantDiscoveryEngine
          */
         List<ValuationPeerSnapshotInput> snapshots =
                 new ArrayList<>();
+        Map<ValuationPeerSnapshotInput, UniverseTarget> targets = new IdentityHashMap<>();
 
 
         for (UniverseTarget target : universe) {
@@ -82,19 +94,29 @@ public class DefaultQuantDiscoveryEngine
                         )
 
                         .ifPresentOrElse(
-                                snapshots::add,
+                                snapshot -> {
+                                    snapshots.add(snapshot);
+                                    targets.put(snapshot, target);
+                                },
 
-                                () ->
+                                () -> {
+                                        diagnostics.accept(new QuantBacktestReport.DiscoveryDiagnostic(
+                                                observationDate, target.symbol(), target.exchange(), null,
+                                                SNAPSHOT_UNAVAILABLE));
                                         log.debug(
                                                 "Quant discovery snapshot unavailable. "
                                                         + "reason=SNAPSHOT_UNAVAILABLE symbol={} observationDate={} policy={}",
                                                 target.symbol(),
                                                 observationDate,
                                                 collectionPolicy
-                                        )
+                                        );
+                                }
                         );
 
             } catch (RuntimeException e) {
+
+                diagnostics.accept(new QuantBacktestReport.DiscoveryDiagnostic(
+                        observationDate, target.symbol(), target.exchange(), null, SNAPSHOT_FAILED));
 
                 /*
                  * 한 종목의 데이터 문제가
@@ -189,9 +211,15 @@ public class DefaultQuantDiscoveryEngine
                 candidates.add(
                         candidate
                 );
+                UniverseTarget target = targets.get(snapshot);
+                diagnostics.accept(new QuantBacktestReport.DiscoveryDiagnostic(observationDate,
+                        target.symbol(), target.exchange(), snapshot.stockId(), SCORE_AVAILABLE));
 
             } catch (RuntimeException e) {
 
+                UniverseTarget target = targets.get(snapshot);
+                diagnostics.accept(new QuantBacktestReport.DiscoveryDiagnostic(observationDate,
+                        target.symbol(), target.exchange(), snapshot.stockId(), SCORING_FAILED));
                 log.warn(
                         "Quant scoring failed. "
                                 + "symbol={} observationDate={} message={}",

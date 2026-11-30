@@ -8,6 +8,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Optional;
+import java.util.ArrayList;
+import java.util.List;
+import static com.tony.tradinglab.discovery.quant.QuantBacktestReport.*;
 
 @Component
 @RequiredArgsConstructor
@@ -24,6 +27,13 @@ public class QuantBacktestSampleFactory {
             QuantDiscoveryCandidate candidate,
             String exchange
     ) {
+        return createWithDiagnostics(candidate, exchange, null).sample();
+    }
+
+    /** priceRangeEnd is explicit dataset metadata, never the wall clock or a per-stock last quote. */
+    public SampleEvaluation createWithDiagnostics(QuantDiscoveryCandidate candidate, String exchange,
+                                                   LocalDate priceRangeEnd) {
+        List<HorizonDiagnostic> diagnostics = new ArrayList<>();
 
         if (candidate == null
                 || candidate.stockId() == null
@@ -34,7 +44,8 @@ public class QuantBacktestSampleFactory {
                 || exchange == null
                 || exchange.isBlank()) {
 
-            return Optional.empty();
+            return new SampleEvaluation(Optional.empty(), null, null,
+                    OpportunityStatus.INVALID_CANDIDATE, List.of());
         }
 
 
@@ -56,7 +67,8 @@ public class QuantBacktestSampleFactory {
 
 
         if (entryPriceOptional.isEmpty()) {
-            return Optional.empty();
+            return new SampleEvaluation(Optional.empty(), false, null,
+                    OpportunityStatus.ENTRY_PRICE_MISSING, List.of());
         }
 
 
@@ -71,7 +83,8 @@ public class QuantBacktestSampleFactory {
         if (entryPrice == null
                 || entryPrice.signum() <= 0) {
 
-            return Optional.empty();
+            return new SampleEvaluation(Optional.empty(), true, entryPriceEntity.getTradeDate(),
+                    OpportunityStatus.ENTRY_CLOSE_INVALID, List.of());
         }
 
 
@@ -83,7 +96,7 @@ public class QuantBacktestSampleFactory {
                         stockId,
                         candidate.observationDate()
                                 .plusMonths(3),
-                        entryPrice
+                        entryPrice, 3, priceRangeEnd, diagnostics
                 );
 
 
@@ -92,7 +105,7 @@ public class QuantBacktestSampleFactory {
                         stockId,
                         candidate.observationDate()
                                 .plusMonths(6),
-                        entryPrice
+                        entryPrice, 6, priceRangeEnd, diagnostics
                 );
 
 
@@ -101,7 +114,7 @@ public class QuantBacktestSampleFactory {
                         stockId,
                         candidate.observationDate()
                                 .plusMonths(12),
-                        entryPrice
+                        entryPrice, 12, priceRangeEnd, diagnostics
                 );
 
 
@@ -116,7 +129,7 @@ public class QuantBacktestSampleFactory {
          *
          * 이런 경우도 sample 자체는 보존한다.
          */
-        return Optional.of(
+        Optional<QuantBacktestSample> sample = Optional.of(
                 new QuantBacktestSample(
 
                         candidate.stockId(),
@@ -144,13 +157,16 @@ public class QuantBacktestSampleFactory {
                         twelveMonth.returnPct()
                 )
         );
+        return new SampleEvaluation(sample, true, entryPriceEntity.getTradeDate(),
+                OpportunityStatus.SAMPLE_CREATED, diagnostics);
     }
 
 
     private HorizonResult resolveHorizon(
             Long stockId,
             LocalDate targetDate,
-            BigDecimal entryPrice
+            BigDecimal entryPrice, int months, LocalDate priceRangeEnd,
+            List<HorizonDiagnostic> diagnostics
     ) {
 
         var priceOptional =
@@ -163,6 +179,9 @@ public class QuantBacktestSampleFactory {
 
         if (priceOptional.isEmpty()) {
 
+            diagnostics.add(new HorizonDiagnostic(months, targetDate, null, "stock_prices.close",
+                    priceRangeEnd != null && targetDate.isAfter(priceRangeEnd)
+                            ? HorizonStatus.IMMATURE : HorizonStatus.FUTURE_PRICE_MISSING_UNKNOWN));
             return HorizonResult.empty();
         }
 
@@ -178,6 +197,8 @@ public class QuantBacktestSampleFactory {
         if (price == null
                 || price.signum() <= 0) {
 
+            diagnostics.add(new HorizonDiagnostic(months, targetDate, priceEntity.getTradeDate(),
+                    "stock_prices.close", HorizonStatus.INVALID_CLOSE));
             return HorizonResult.empty();
         }
 
@@ -189,6 +210,8 @@ public class QuantBacktestSampleFactory {
                 );
 
 
+        diagnostics.add(new HorizonDiagnostic(months, targetDate, priceEntity.getTradeDate(),
+                "stock_prices.close", HorizonStatus.AVAILABLE));
         return new HorizonResult(
                 priceEntity.getTradeDate(),
                 price,
